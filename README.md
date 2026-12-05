@@ -1,97 +1,77 @@
-# 💰 Financial Analysis and Investment Platform
+# Financial Data Platform
 
-## Project Overview
+A work-in-progress Django project that pulls US stock data from Alpha Vantage and Finnhub into PostgreSQL, with a Prefect flow to run the ingestion. It is a solo portfolio project. Only the data-ingestion layer exists so far: there is no user-facing UI, only Django admin.
 
-This is a comprehensive financial analysis and investment platform that empowers users with data-driven insights and a risk-free environment to learn about the US stock market. The project is a full-stack web application that integrates with various financial APIs to provide real-time data, historical performance, and advanced analytics.
+## What works today
 
-## Key Features
+| Area | Status | Where |
+|---|---|---|
+| Historical daily prices (Alpha Vantage `TIME_SERIES_DAILY`), inserted incrementally after the latest stored date | Built | `stocks/apis/alphaVantageApis.py` |
+| Latest quote per symbol (Finnhub), upserted into `StockQuote` | Built | `stocks/apis/finhubbApis.py` |
+| Exchange symbol list and company basic financials (Finnhub), dumped to local JSON files | Built (script-level) | `stocks/apis/finhubbApis.py` |
+| Finnhub websocket trade stream | Prototype: subscribes to one hardcoded symbol, writes the last message to a text file | `stocks/apis/webSocketApi.py` |
+| Prefect flow chaining history update and quote update | Built, hardcoded to `AAPL` | `orchestration/` |
+| Django models and migrations (`StockQuote`, `HistoricalStockQuote`) | Built | `stocks/` |
+| Web UI, portfolio simulation, fund analysis, forecasting, news/sentiment | Not built | n/a |
 
-### Stock & ETF Tracker
-Search for any US-listed stock or ETF to view its real-time price, historical performance, and key metrics.
+## Architecture
 
-### Simulated Portfolio
-A dashboard where users can manage a virtual portfolio, track their simulated gains and losses, and understand the impact of their investment decisions without financial risk.
+```mermaid
+flowchart LR
+    AV[Alpha Vantage API] --> T[Prefect tasks]
+    FH[Finnhub API] --> T
+    F[stockFlow] --> T
+    T --> DB[(PostgreSQL)]
+    DB --> A[Django admin]
+```
 
-### Fund Analysis
-A section dedicated to comparing different investment funds, including mutual funds and ETFs. It displays key metrics like expense ratios and historical returns. For hedge funds, it provides a researched historical overview due to data limitations.
+## Tech stack
 
-### Financial Modeling & Forecasting
-An automated tool that generates a company's financial statements (Income Statement, Balance Sheet, Cash Flow Statement) from a single ticker symbol. It also includes a basic machine learning model for price forecasting.
+| Layer | Technology |
+|---|---|
+| Language | Python |
+| Web framework | Django 5.2 (admin and ORM only) |
+| Database | PostgreSQL (via a pg service file and passfile) |
+| Orchestration | Prefect |
+| Data sources | Alpha Vantage (`requests`), Finnhub (`finnhub-python`, `websocket-client`) |
+| Other | python-dotenv; a `FastAPI` app object in `stocks/mainApp.py` that has no routes |
 
-### AI-Powered News & Sentiment
-An integrated NLP system that fetches the latest financial news for a stock, summarizes the articles, and provides a sentiment score (positive, neutral, or negative) to help users gauge market mood.
+## Project structure
 
-## Technical Stack
+```
+financeDataPlatform/   Django project (settings, urls, wsgi/asgi)
+stocks/                Django app: models, migrations, API wrappers (apis/)
+orchestration/         Prefect flow (flows/stockFlow.py) and tasks (tasks/api_tasks.py)
+analytics/             database_ops.py (placeholder)
+utils/                 envKeys.py (env loading), dbConnection.py (raw SQL helpers)
+```
 
-- **Backend:** Python (Flask)
-- **Frontend:** HTML, CSS, JavaScript (with Chart.js for data visualization)
-- **Database:** SQLite
-- **APIs:**
-  - **Financial Data:** Alpha Vantage, Finnhub
-  - **Financial Statements:** Financial Modeling Prep (FMP)
-  - **Government Filings:** SEC EDGAR database API (for advanced features)
+## Setup and run
 
-## Getting Started
+The code was written against the dependencies below; `requirements.txt` is incomplete (see limitations), so install the missing packages yourself.
 
-Follow these steps to get a local copy of the project up and running.
+```bash
+python -m venv venv && source venv/bin/activate   # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+pip install django "psycopg[binary]" prefect requests websocket-client
+```
 
-### Prerequisites
+1. Create a PostgreSQL database and a service definition. `.pg_service.conf.example` shows the format. `settings.py` expects a service named `my_service` and a passfile at `.my_pgpass` in the project root (both are gitignored).
+2. Create a `.env` file with the variables listed under Configuration.
+3. Apply migrations: `python manage.py migrate`
+4. Run the flow: `python -m orchestration.flows.stockFlow` (serves a Prefect deployment). Individual functions can also be called directly, for example `stocks/apis/finhubbApis.py` run as a script.
 
-- Python 3.8+
-- pip (Python package installer)
+Not verified end to end.
 
-### Installation
+## Configuration
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/your-username/your-repo-name.git
-   cd your-repo-name
-   ```
+Environment variables (names only): `FINNHUB_API_KEY`, `ALPHAVANTAGE_API_KEY`, `ALPHAVANTAGE_BASE_URL`.
 
-2. **Create a virtual environment:**
-   ```bash
-   python -m venv venv
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
-   ```
+## Known limitations and next steps
 
-3. **Install the required Python packages:**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-4. **Configure your API keys:**
-   - Create a `.env` file in the root directory
-   - Add your API keys from Finnhub, Alpha Vantage, etc., like this:
-   ```env
-   FINNHUB_API_KEY=your_key_here
-   ALPHA_VANTAGE_API_KEY=your_key_here
-   ```
-
-5. **Run the application:**
-   ```bash
-   flask run
-   ```
-
-Your application will now be running at `http://127.0.0.1:5000/`.
-
-## Data Resources & Limitations
-
-### Stock & ETF Data
-All data is sourced from reliable financial APIs with free access tiers.
-
-### Mutual Funds
-Data is sourced from public financial websites and is limited to publicly available information.
-
-### Hedge Funds
-Due to data being proprietary, this section is a static analysis of historical performance based on publicly available filings and research. It does not provide real-time data.
-
-### F&O (Futures & Options)
-Due to the high cost of real-time options data, this section is a conceptual demonstration.
-
-## Contributing
-
-This is a portfolio project, but feel free to fork the repository, explore the code, and submit any bug reports.
-
-## License
-
-This project is licensed under the MIT License.
+- `requirements.txt` lists pandas, numpy, matplotlib, seaborn, fastapi, finnhub-python and python-dotenv, but not Django, a Postgres driver, Prefect, requests or websocket-client.
+- No tests (`stocks/tests.py` is empty).
+- `utils/dbConnection.insertData` calls `cursor.execute_many`, which does not exist in Django (should be `executemany`).
+- `stocks/views.py` and `urls.py` expose nothing beyond Django admin.
+- Prefect tasks only handle `AAPL`; a symbol-list task is stubbed out.
+- Planned, not started: front end, simulated portfolio, fund comparison, forecasting, news sentiment.
